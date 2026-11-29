@@ -132,6 +132,24 @@ export async function embedKeyInStegoImage(
     throw new Error('Private key cannot be empty.');
   }
 
+  // 2. Primary: Lossless Server-Side Embedding (100% immune to Brave & browser canvas fingerprint farbling)
+  try {
+    const formData = new FormData();
+    formData.append('key', cleanKey);
+    if (customCarrier) {
+      formData.append('carrier', customCarrier);
+    }
+    const res = await api.post('/files/stego/embed', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      responseType: 'blob',
+    });
+    if (res.data && res.data.size > 0) {
+      return res.data;
+    }
+  } catch (err: any) {
+    console.warn('Backend stego embed endpoint unavailable or failed, falling back to local canvas...', err);
+  }
+
   const payload = new TextEncoder().encode(cleanKey);
   const crc = computeCRC32(payload);
 

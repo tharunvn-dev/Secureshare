@@ -58,6 +58,37 @@ public class FileController {
         }
     }
 
+    @PostMapping(value = "/stego/embed", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Losslessly conceal an ECC private key into a carrier PNG via server-side LSB")
+    public ResponseEntity<byte[]> embedStegoKey(
+            @RequestParam("key") String privateKey,
+            @RequestParam(value = "carrier", required = false) MultipartFile carrierFile) {
+        if (privateKey == null || privateKey.isBlank()) {
+            throw new BadRequestException("Private key is required for embedding.");
+        }
+        try {
+            byte[] carrierBytes = (carrierFile != null && !carrierFile.isEmpty()) ? carrierFile.getBytes() : null;
+            byte[] payload = privateKey.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] stegoPng = lsbSteganographyService.embed(carrierBytes, payload);
+
+            String filename = "stego_private_key.png";
+            if (carrierFile != null && carrierFile.getOriginalFilename() != null) {
+                String base = carrierFile.getOriginalFilename().replaceFirst("[.][^.]+$", "");
+                filename = base + "_stego_private_key.png";
+            }
+
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                    .contentType(MediaType.IMAGE_PNG)
+                    .contentLength(stegoPng.length)
+                    .body(stegoPng);
+        } catch (CryptoException ce) {
+            throw new BadRequestException(ce.getMessage());
+        } catch (Exception e) {
+            throw new BadRequestException("Failed to embed key into stego carrier: " + e.getMessage());
+        }
+    }
+
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Encrypt and securely store a new file through the 5-layer pipeline")
     public ResponseEntity<FileUploadResponse> uploadFile(

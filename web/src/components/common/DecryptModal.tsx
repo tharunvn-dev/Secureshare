@@ -344,9 +344,16 @@ export const DecryptModal: React.FC<DecryptModalProps> = ({
         )}
 
         {decryptError && (
-          <div className="mt-3 p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{decryptError}</span>
+          <div className="mt-3 p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs space-y-1.5 animate-in fade-in">
+            <div className="flex items-center gap-2 font-semibold text-rose-700">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{decryptError}</span>
+            </div>
+            {decryptError.includes('does not match') && (
+              <p className="text-[11px] text-rose-600 pl-6 leading-relaxed">
+                Key Mismatch: This file was encrypted for the recipient&apos;s registered public key. Make sure you are using your matching private key from your Keyring, or ask the sender to share the file again with your active key.
+              </p>
+            )}
           </div>
         )}
 

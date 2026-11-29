@@ -52,6 +52,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**").permitAll()
                 // Steganographic key extraction (lossless PNG extraction helper)
                 .requestMatchers("/api/files/stego/extract").permitAll()
+                .requestMatchers("/api/files/stego/embed").permitAll()
                 // Shared public link consumption
                 .requestMatchers("/api/shares/link/**").permitAll()
                 // OpenAPI / Swagger Documentation

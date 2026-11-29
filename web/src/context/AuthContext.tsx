@@ -51,27 +51,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const u = JSON.parse(saved);
         if (u?.email) {
-          raw = localStorage.getItem(`ecc_private_key_${u.email}`) || localStorage.getItem('ecc_private_key');
+          raw = localStorage.getItem(`ecc_private_key_${u.email}`);
         }
       } catch {}
-    }
-    if (!raw) {
-      raw = localStorage.getItem('ecc_private_key');
     }
     return sanitizePrivateKey(raw);
   });
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Sync private key whenever user changes
+  // Sync private key whenever user changes: strictly scoped to the active user's email
   useEffect(() => {
     if (user?.email) {
       const userKey = localStorage.getItem(`ecc_private_key_${user.email}`);
-      const fallbackKey = localStorage.getItem('ecc_private_key');
-      const resolved = userKey || fallbackKey;
-      if (resolved && !userKey) {
-        localStorage.setItem(`ecc_private_key_${user.email}`, sanitizePrivateKey(resolved) || '');
-      }
-      setPrivateKeyState(sanitizePrivateKey(resolved));
+      setPrivateKeyState(sanitizePrivateKey(userKey));
+    } else {
+      setPrivateKeyState(null);
     }
   }, [user?.email]);
 
@@ -79,15 +73,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cleaned = sanitizePrivateKey(key);
     setPrivateKeyState(cleaned);
     if (cleaned) {
-      localStorage.setItem('ecc_private_key', cleaned);
       if (user?.email) {
         localStorage.setItem(`ecc_private_key_${user.email}`, cleaned);
       }
+      localStorage.setItem('ecc_private_key', cleaned);
     } else {
-      localStorage.removeItem('ecc_private_key');
       if (user?.email) {
         localStorage.removeItem(`ecc_private_key_${user.email}`);
       }
+      localStorage.removeItem('ecc_private_key');
     }
   };
 
