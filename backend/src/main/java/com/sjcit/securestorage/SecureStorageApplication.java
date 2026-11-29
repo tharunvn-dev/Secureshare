@@ -81,9 +81,27 @@ public class SecureStorageApplication {
     /**
      * Intercepts Spring Boot environment before beans/datasources initialize and
      * automatically converts cloud database URLs (e.g. Render, Railway, Supabase)
-     * from postgres://user:pass@host:port/db into valid JDBC properties.
+     * from postgres://user:pass@host:port/db into valid JDBC properties with SSL support.
      */
     private static class DatabaseUrlNormalizerInitializer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
+
+        private static String ensureSslModeIfRemote(String jdbcUrl) {
+            if (jdbcUrl == null || jdbcUrl.isBlank()) return jdbcUrl;
+            boolean isRemote = jdbcUrl.contains("render.com") ||
+                               jdbcUrl.contains(".postgres.") ||
+                               jdbcUrl.contains("dpg-") ||
+                               jdbcUrl.contains("supabase") ||
+                               jdbcUrl.contains("railway") ||
+                               jdbcUrl.contains("neon.tech") ||
+                               (!jdbcUrl.contains("localhost") && !jdbcUrl.contains("127.0.0.1") && !jdbcUrl.contains("::1"));
+
+            if (isRemote && !jdbcUrl.contains("sslmode=")) {
+                String separator = jdbcUrl.contains("?") ? "&" : "?";
+                return jdbcUrl + separator + "sslmode=require";
+            }
+            return jdbcUrl;
+        }
+
         @Override
         public void initialize(ConfigurableApplicationContext context) {
             ConfigurableEnvironment env = context.getEnvironment();
@@ -136,6 +154,8 @@ public class SecureStorageApplication {
                             String pass = URLDecoder.decode(userInfo.substring(colon + 1), StandardCharsets.UTF_8);
                             overrides.put("spring.datasource.username", user);
                             overrides.put("spring.datasource.password", pass);
+                            overrides.put("spring.flyway.user", user);
+                            overrides.put("spring.flyway.password", pass);
                             System.setProperty("SPRING_DATASOURCE_USERNAME", user);
                             System.setProperty("SPRING_DATASOURCE_PASSWORD", pass);
                             log.info("DatabaseUrlNormalizer: Extracted cloud database username '{}'", user);
@@ -147,41 +167,60 @@ public class SecureStorageApplication {
                             log.info("DatabaseUrlNormalizer: Auto-resolved Render hostAndPath: {}", hostAndPath);
                         }
 
-                        String finalJdbcUrl = "jdbc:postgresql://" + hostAndPath;
-                        if (!finalJdbcUrl.equals(rawDbUrl)) {
-                            overrides.put("spring.datasource.url", finalJdbcUrl);
-                            overrides.put("DB_URL", finalJdbcUrl);
-                            overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
-                            System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
-                            System.setProperty("DB_URL", finalJdbcUrl);
-                            log.info("DatabaseUrlNormalizer: Formatted JDBC connection URL: {}", finalJdbcUrl);
-                        }
+                        String finalJdbcUrl = ensureSslModeIfRemote("jdbc:postgresql://" + hostAndPath);
+                        overrides.put("spring.datasource.url", finalJdbcUrl);
+                        overrides.put("DB_URL", finalJdbcUrl);
+                        overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
+                        overrides.put("spring.flyway.url", finalJdbcUrl);
+                        System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
+                        System.setProperty("DB_URL", finalJdbcUrl);
+                        log.info("DatabaseUrlNormalizer: Formatted JDBC connection URL with SSL: {}", finalJdbcUrl);
                     } else if (!rawDbUrl.startsWith("jdbc:")) {
                         String finalJdbcUrl = "jdbc:" + rawDbUrl;
                         if (finalJdbcUrl.contains("dpg-") && !finalJdbcUrl.contains(".render.com") && !finalJdbcUrl.contains(".postgres.")) {
                             finalJdbcUrl = finalJdbcUrl.replaceAll("dpg-([a-zA-Z0-9]+)-a", "dpg-$1-a.oregon-postgres.render.com");
                         }
+                        finalJdbcUrl = ensureSslModeIfRemote(finalJdbcUrl);
                         overrides.put("spring.datasource.url", finalJdbcUrl);
                         overrides.put("DB_URL", finalJdbcUrl);
                         overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
+                        overrides.put("spring.flyway.url", finalJdbcUrl);
                         System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
                         System.setProperty("DB_URL", finalJdbcUrl);
-                        log.info("DatabaseUrlNormalizer: Prepended 'jdbc:' to connection URL: {}", finalJdbcUrl);
+                        log.info("DatabaseUrlNormalizer: Prepended 'jdbc:' and verified SSL: {}", finalJdbcUrl);
                     } else {
                         // rawDbUrl starts with jdbc:
+                        String finalJdbcUrl = rawDbUrl;
                         if (rawDbUrl.contains("dpg-") && !rawDbUrl.contains(".render.com") && !rawDbUrl.contains(".postgres.")) {
-                            String finalJdbcUrl = rawDbUrl.replaceAll("dpg-([a-zA-Z0-9]+)-a", "dpg-$1-a.oregon-postgres.render.com");
-                            overrides.put("spring.datasource.url", finalJdbcUrl);
-                            overrides.put("DB_URL", finalJdbcUrl);
-                            overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
-                            System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
-                            System.setProperty("DB_URL", finalJdbcUrl);
-                            log.info("DatabaseUrlNormalizer: Auto-fixed JDBC URL with Render domain: {}", finalJdbcUrl);
+                            finalJdbcUrl = rawDbUrl.replaceAll("dpg-([a-zA-Z0-9]+)-a", "dpg-$1-a.oregon-postgres.render.com");
                         }
+                        finalJdbcUrl = ensureSslModeIfRemote(finalJdbcUrl);
+                        overrides.put("spring.datasource.url", finalJdbcUrl);
+                        overrides.put("DB_URL", finalJdbcUrl);
+                        overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
+                        overrides.put("spring.flyway.url", finalJdbcUrl);
+                        System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
+                        System.setProperty("DB_URL", finalJdbcUrl);
+                        log.info("DatabaseUrlNormalizer: Auto-fixed JDBC URL with Render domain & SSL: {}", finalJdbcUrl);
                     }
                 } catch (Exception e) {
                     log.warn("DatabaseUrlNormalizer: Failed to parse URL '{}': {}", rawDbUrl, e.getMessage());
                 }
+            } else if (rawHost != null && !rawHost.isBlank() && !rawHost.equals("localhost") && !rawHost.equals("127.0.0.1")) {
+                // If DB_HOST is set to remote host but rawDbUrl was not provided
+                String dbPort = env.getProperty("DB_PORT", "5432");
+                String dbName = env.getProperty("DB_NAME", "securestorage");
+                String effectiveHost = rawHost.trim().startsWith("dpg-") && !rawHost.contains(".")
+                        ? rawHost.trim() + ".oregon-postgres.render.com"
+                        : rawHost.trim();
+                String finalJdbcUrl = ensureSslModeIfRemote("jdbc:postgresql://" + effectiveHost + ":" + dbPort + "/" + dbName);
+                overrides.put("spring.datasource.url", finalJdbcUrl);
+                overrides.put("DB_URL", finalJdbcUrl);
+                overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
+                overrides.put("spring.flyway.url", finalJdbcUrl);
+                System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
+                System.setProperty("DB_URL", finalJdbcUrl);
+                log.info("DatabaseUrlNormalizer: Constructed remote JDBC URL from DB_HOST with SSL: {}", finalJdbcUrl);
             }
 
             if (!overrides.isEmpty()) {
