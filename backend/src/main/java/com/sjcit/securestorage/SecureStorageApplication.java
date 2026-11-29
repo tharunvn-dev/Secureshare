@@ -223,6 +223,34 @@ public class SecureStorageApplication {
                 log.info("DatabaseUrlNormalizer: Constructed remote JDBC URL from DB_HOST with SSL: {}", finalJdbcUrl);
             }
 
+            // Ensure spring.flyway.user and spring.flyway.password are explicitly set if spring.flyway.url is set,
+            // to prevent Flyway from defaulting to the operating system's username (e.g. "tarun").
+            if (overrides.containsKey("spring.flyway.url")) {
+                String effectiveUser = (String) overrides.get("spring.datasource.username");
+                if (effectiveUser == null || effectiveUser.isBlank()) {
+                    effectiveUser = env.getProperty("spring.datasource.username");
+                }
+                if (effectiveUser == null || effectiveUser.isBlank()) {
+                    effectiveUser = env.getProperty("DB_USERNAME");
+                }
+                if (effectiveUser != null && !effectiveUser.isBlank()) {
+                    overrides.put("spring.flyway.user", effectiveUser);
+                    overrides.put("spring.datasource.username", effectiveUser);
+                }
+
+                String effectivePass = (String) overrides.get("spring.datasource.password");
+                if (effectivePass == null || effectivePass.isBlank()) {
+                    effectivePass = env.getProperty("spring.datasource.password");
+                }
+                if (effectivePass == null || effectivePass.isBlank()) {
+                    effectivePass = env.getProperty("DB_PASSWORD");
+                }
+                if (effectivePass != null && !effectivePass.isBlank()) {
+                    overrides.put("spring.flyway.password", effectivePass);
+                    overrides.put("spring.datasource.password", effectivePass);
+                }
+            }
+
             if (!overrides.isEmpty()) {
                 env.getPropertySources().addFirst(new MapPropertySource("cloudDatabaseNormalizer", overrides));
                 log.info("DatabaseUrlNormalizer: Applied high-priority database configuration overrides");
