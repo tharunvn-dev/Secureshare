@@ -95,9 +95,15 @@ public class SecureStorageApplication {
                                jdbcUrl.contains("neon.tech") ||
                                (!jdbcUrl.contains("localhost") && !jdbcUrl.contains("127.0.0.1") && !jdbcUrl.contains("::1"));
 
-            if (isRemote && !jdbcUrl.contains("sslmode=")) {
-                String separator = jdbcUrl.contains("?") ? "&" : "?";
-                return jdbcUrl + separator + "sslmode=require";
+            if (isRemote) {
+                if (!jdbcUrl.contains("ssl=")) {
+                    String separator = jdbcUrl.contains("?") ? "&" : "?";
+                    jdbcUrl = jdbcUrl + separator + "ssl=true";
+                }
+                if (!jdbcUrl.contains("sslmode=")) {
+                    String separator = jdbcUrl.contains("?") ? "&" : "?";
+                    jdbcUrl = jdbcUrl + separator + "sslmode=require";
+                }
             }
             return jdbcUrl;
         }
@@ -171,7 +177,6 @@ public class SecureStorageApplication {
                         overrides.put("spring.datasource.url", finalJdbcUrl);
                         overrides.put("DB_URL", finalJdbcUrl);
                         overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
-                        overrides.put("spring.flyway.url", finalJdbcUrl);
                         System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
                         System.setProperty("DB_URL", finalJdbcUrl);
                         log.info("DatabaseUrlNormalizer: Formatted JDBC connection URL with SSL: {}", finalJdbcUrl);
@@ -184,7 +189,6 @@ public class SecureStorageApplication {
                         overrides.put("spring.datasource.url", finalJdbcUrl);
                         overrides.put("DB_URL", finalJdbcUrl);
                         overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
-                        overrides.put("spring.flyway.url", finalJdbcUrl);
                         System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
                         System.setProperty("DB_URL", finalJdbcUrl);
                         log.info("DatabaseUrlNormalizer: Prepended 'jdbc:' and verified SSL: {}", finalJdbcUrl);
@@ -198,7 +202,6 @@ public class SecureStorageApplication {
                         overrides.put("spring.datasource.url", finalJdbcUrl);
                         overrides.put("DB_URL", finalJdbcUrl);
                         overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
-                        overrides.put("spring.flyway.url", finalJdbcUrl);
                         System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
                         System.setProperty("DB_URL", finalJdbcUrl);
                         log.info("DatabaseUrlNormalizer: Auto-fixed JDBC URL with Render domain & SSL: {}", finalJdbcUrl);
@@ -217,15 +220,15 @@ public class SecureStorageApplication {
                 overrides.put("spring.datasource.url", finalJdbcUrl);
                 overrides.put("DB_URL", finalJdbcUrl);
                 overrides.put("SPRING_DATASOURCE_URL", finalJdbcUrl);
-                overrides.put("spring.flyway.url", finalJdbcUrl);
                 System.setProperty("SPRING_DATASOURCE_URL", finalJdbcUrl);
                 System.setProperty("DB_URL", finalJdbcUrl);
                 log.info("DatabaseUrlNormalizer: Constructed remote JDBC URL from DB_HOST with SSL: {}", finalJdbcUrl);
             }
 
-            // Ensure spring.flyway.user and spring.flyway.password are explicitly set if spring.flyway.url is set,
-            // to prevent Flyway from defaulting to the operating system's username (e.g. "tarun").
-            if (overrides.containsKey("spring.flyway.url")) {
+            // Ensure spring.flyway.user and spring.flyway.password are explicitly set if spring.flyway.url is set in environment,
+            // or ensure they match datasource credentials.
+            String flywayUrl = env.getProperty("spring.flyway.url");
+            if (flywayUrl != null && !flywayUrl.isBlank()) {
                 String effectiveUser = (String) overrides.get("spring.datasource.username");
                 if (effectiveUser == null || effectiveUser.isBlank()) {
                     effectiveUser = env.getProperty("spring.datasource.username");
