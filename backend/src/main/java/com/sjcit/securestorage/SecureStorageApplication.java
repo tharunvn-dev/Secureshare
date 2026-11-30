@@ -113,9 +113,10 @@ public class SecureStorageApplication {
             ConfigurableEnvironment env = context.getEnvironment();
             Map<String, Object> overrides = new HashMap<>();
 
-            // 0. Auto-fix Render DB_HOST if short internal name was used
+            // 0. Auto-fix Render DB_HOST if short internal name was used externally (e.g. outside Render)
+            boolean isRunningInRender = System.getenv("RENDER") != null;
             String rawHost = env.getProperty("DB_HOST");
-            if (rawHost != null && rawHost.trim().startsWith("dpg-") && !rawHost.contains(".")) {
+            if (!isRunningInRender && rawHost != null && rawHost.trim().startsWith("dpg-") && !rawHost.contains(".")) {
                 String fixedHost = rawHost.trim() + ".oregon-postgres.render.com";
                 overrides.put("DB_HOST", fixedHost);
                 System.setProperty("DB_HOST", fixedHost);
@@ -160,17 +161,18 @@ public class SecureStorageApplication {
                             String pass = URLDecoder.decode(userInfo.substring(colon + 1), StandardCharsets.UTF_8);
                             overrides.put("spring.datasource.username", user);
                             overrides.put("spring.datasource.password", pass);
-                            overrides.put("spring.flyway.user", user);
-                            overrides.put("spring.flyway.password", pass);
                             System.setProperty("SPRING_DATASOURCE_USERNAME", user);
                             System.setProperty("SPRING_DATASOURCE_PASSWORD", pass);
                             log.info("DatabaseUrlNormalizer: Extracted cloud database username '{}'", user);
                         }
 
-                        // Auto-fix Render internal hostnames in URL
-                        if (hostAndPath.contains("dpg-") && !hostAndPath.contains(".render.com") && !hostAndPath.contains(".postgres.")) {
+                        // For Render databases:
+                        // Inside Render (RENDER=true), keep the internal private network hostname (dpg-xxx-a) for fast, secure inter-service routing.
+                        // Outside Render (e.g. local machine), resolve to the public hostname (.oregon-postgres.render.com).
+                        boolean isRunningInRender = System.getenv("RENDER") != null;
+                        if (!isRunningInRender && hostAndPath.contains("dpg-") && !hostAndPath.contains(".render.com") && !hostAndPath.contains(".postgres.")) {
                             hostAndPath = hostAndPath.replaceAll("dpg-([a-zA-Z0-9]+)-a", "dpg-$1-a.oregon-postgres.render.com");
-                            log.info("DatabaseUrlNormalizer: Auto-resolved Render hostAndPath: {}", hostAndPath);
+                            log.info("DatabaseUrlNormalizer: Auto-resolved Render external hostAndPath: {}", hostAndPath);
                         }
 
                         String finalJdbcUrl = ensureSslModeIfRemote("jdbc:postgresql://" + hostAndPath);
@@ -182,7 +184,7 @@ public class SecureStorageApplication {
                         log.info("DatabaseUrlNormalizer: Formatted JDBC connection URL with SSL: {}", finalJdbcUrl);
                     } else if (!rawDbUrl.startsWith("jdbc:")) {
                         String finalJdbcUrl = "jdbc:" + rawDbUrl;
-                        if (finalJdbcUrl.contains("dpg-") && !finalJdbcUrl.contains(".render.com") && !finalJdbcUrl.contains(".postgres.")) {
+                        if (!isRunningInRender && finalJdbcUrl.contains("dpg-") && !finalJdbcUrl.contains(".render.com") && !finalJdbcUrl.contains(".postgres.")) {
                             finalJdbcUrl = finalJdbcUrl.replaceAll("dpg-([a-zA-Z0-9]+)-a", "dpg-$1-a.oregon-postgres.render.com");
                         }
                         finalJdbcUrl = ensureSslModeIfRemote(finalJdbcUrl);
@@ -195,7 +197,7 @@ public class SecureStorageApplication {
                     } else {
                         // rawDbUrl starts with jdbc:
                         String finalJdbcUrl = rawDbUrl;
-                        if (rawDbUrl.contains("dpg-") && !rawDbUrl.contains(".render.com") && !rawDbUrl.contains(".postgres.")) {
+                        if (!isRunningInRender && rawDbUrl.contains("dpg-") && !rawDbUrl.contains(".render.com") && !rawDbUrl.contains(".postgres.")) {
                             finalJdbcUrl = rawDbUrl.replaceAll("dpg-([a-zA-Z0-9]+)-a", "dpg-$1-a.oregon-postgres.render.com");
                         }
                         finalJdbcUrl = ensureSslModeIfRemote(finalJdbcUrl);
