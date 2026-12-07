@@ -169,7 +169,6 @@ public class SecureStorageApplication {
                         // For Render databases:
                         // Inside Render (RENDER=true), keep the internal private network hostname (dpg-xxx-a) for fast, secure inter-service routing.
                         // Outside Render (e.g. local machine), resolve to the public hostname (.oregon-postgres.render.com).
-                        boolean isRunningInRender = System.getenv("RENDER") != null;
                         if (!isRunningInRender && hostAndPath.contains("dpg-") && !hostAndPath.contains(".render.com") && !hostAndPath.contains(".postgres.")) {
                             hostAndPath = hostAndPath.replaceAll("dpg-([a-zA-Z0-9]+)-a", "dpg-$1-a.oregon-postgres.render.com");
                             log.info("DatabaseUrlNormalizer: Auto-resolved Render external hostAndPath: {}", hostAndPath);
@@ -215,7 +214,7 @@ public class SecureStorageApplication {
                 // If DB_HOST is set to remote host but rawDbUrl was not provided
                 String dbPort = env.getProperty("DB_PORT", "5432");
                 String dbName = env.getProperty("DB_NAME", "securestorage");
-                String effectiveHost = rawHost.trim().startsWith("dpg-") && !rawHost.contains(".")
+                String effectiveHost = !isRunningInRender && rawHost.trim().startsWith("dpg-") && !rawHost.contains(".")
                         ? rawHost.trim() + ".oregon-postgres.render.com"
                         : rawHost.trim();
                 String finalJdbcUrl = ensureSslModeIfRemote("jdbc:postgresql://" + effectiveHost + ":" + dbPort + "/" + dbName);
